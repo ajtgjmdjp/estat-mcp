@@ -6,15 +6,36 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from estat_mcp import server
 from estat_mcp.client import EstatClient
 from estat_mcp.models import DataValue, StatsData
+
+
+@pytest.mark.parametrize("limit", [10, 100, 1000])
+async def test_mcp_next_key_follows_last_returned_value(limit: int) -> None:
+    async def get_page(stats_id: str, *, start_position: int, limit: int) -> StatsData:
+        end = start_position + limit
+        return StatsData(
+            stats_id=stats_id,
+            total_count=2500,
+            values=[DataValue(value=i) for i in range(start_position, end)],
+            next_key=str(end),
+        )
+
+    with patch.object(server, "_client") as client:
+        client.get_data = get_page
+        result = await server.get_statistic_data.fn("0003410379", limit=limit, start_position=101)
+
+    assert len(result["values"]) == min(limit, 100)
+    assert int(result["next_key"]) == result["values"][-1]["value"] + 1
 
 
 class TestGetAllData:
     """Tests for get_all_data method with automatic pagination."""
 
     @pytest.mark.asyncio
-    async def test_get_all_data_single_page(self) -> None:
+    @pytest.mark.parametrize("max_pages", [1, 10])
+    async def test_get_all_data_single_page(self, max_pages: int) -> None:
         """Test get_all_data when all data fits in one page."""
         client = EstatClient(app_id="test")
 
@@ -29,7 +50,7 @@ class TestGetAllData:
         with patch.object(client, "get_data", new_callable=AsyncMock) as mock_get_data:
             mock_get_data.return_value = mock_data
 
-            result = await client.get_all_data("0003410379", max_pages=10)
+            result = await client.get_all_data("0003410379", max_pages=max_pages)
 
             assert result.stats_id == "0003410379"
             assert len(result.values) == 100
@@ -38,7 +59,8 @@ class TestGetAllData:
             mock_get_data.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_get_all_data_multiple_pages(self) -> None:
+    @pytest.mark.parametrize("max_pages", [3, 10])
+    async def test_get_all_data_multiple_pages(self, max_pages: int) -> None:
         """Test get_all_data with multiple pages."""
         client = EstatClient(app_id="test")
 
@@ -65,7 +87,7 @@ class TestGetAllData:
         with patch.object(client, "get_data", new_callable=AsyncMock) as mock_get_data:
             mock_get_data.side_effect = [page1, page2, page3]
 
-            result = await client.get_all_data("0003410379", max_pages=10)
+            result = await client.get_all_data("0003410379", max_pages=max_pages)
 
             assert result.stats_id == "0003410379"
             assert len(result.values) == 250
@@ -93,7 +115,7 @@ class TestGetAllData:
 
             assert result.stats_id == "0003410379"
             assert len(result.values) == 500  # 5 pages * 100 values
-            assert result.next_key is not None  # Indicates more data available
+            assert result.next_key == "101"
             assert mock_get_data.call_count == 5
 
     @pytest.mark.asyncio
