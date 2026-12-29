@@ -439,7 +439,7 @@ class EstatClient:
             StatsData with all values from all pages merged.
         """
         all_values: list[DataValue] = []
-        start_position: int | None = None
+        next_key: str | None = None
         total_count = 0
         pages_fetched = 0
 
@@ -454,7 +454,7 @@ class EstatClient:
                 lv_area=lv_area,
                 cd_area=cd_area,
                 cd_cat01=cd_cat01,
-                start_position=start_position,
+                start_position=int(next_key) if next_key is not None else None,
                 limit=limit,
             )
 
@@ -462,13 +462,13 @@ class EstatClient:
             total_count = page.total_count
             pages_fetched += 1
 
-            if page.next_key is None:
+            next_key = page.next_key
+            if next_key is None:
                 break
 
-            start_position = int(page.next_key)
-            logger.debug(f"Fetching page {pages_fetched + 1} (start_position={start_position})")
+            logger.debug(f"Fetching page {pages_fetched + 1} (start_position={next_key})")
 
-        if pages_fetched >= max_pages and start_position is not None:
+        if next_key is not None:
             fetched = len(all_values)
             logger.warning(
                 f"Reached max_pages ({max_pages}). {fetched}/{total_count} records fetched."
@@ -478,7 +478,7 @@ class EstatClient:
             stats_id=stats_id,
             total_count=total_count,
             values=all_values,
-            next_key=str(start_position) if pages_fetched >= max_pages else None,
+            next_key=next_key,
         )
 
     async def register_dataset(

@@ -225,7 +225,7 @@ async def get_statistic_data(
     limit: Annotated[
         int,
         Field(
-            description="Maximum records to fetch (default: 1000)",
+            description=f"Maximum records to fetch, capped at {_MCP_VALUE_LIMIT} per MCP page.",
             ge=1,
             le=100000,
         ),
@@ -307,7 +307,7 @@ async def get_statistic_data(
     )
     data = await client.get_data(
         stats_id,
-        limit=limit,
+        limit=min(limit, _MCP_VALUE_LIMIT),
         start_position=start_position,
         **filters,
     )
